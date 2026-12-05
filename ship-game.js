@@ -19,14 +19,53 @@ function modal(tag,title,text,options){
 const hallRewards=new Set();
 function reset(){questLog.clear();addVoyageTask(0);hallRewards.clear();player={x:-.5,y:3.6,z:13.6,a:.14};pitch=.035;flight=-1;bob=0;stage=0;for(const n of crew){n.x=-1.5;n.stop=0;n.z=n.home;n.angle=Math.PI;n.reaction=-10;n.walk=0}time=rescueSeconds;phase='intro';$('dispatch').hidden=true;
  voyage=null;story=null;cabinRun=null;
- modal('North Atlantic  /  14 April 1912','The Last Lookout','Eleanor has seen ice. Carry her warning to the bridge. When the bells sound below, the people in three quiet cabins will be counting on you.',[['Begin the voyage',beginVoyage],['Revisit a chapter',chapterMenu],['Explore the ship exterior',()=>exterior(reset)]]);
+ modal('North Atlantic  /  14 April 1912','The Last Lookout','You board as a passenger. Before the night is over, a bell call, a steward’s key, and a stranger’s place in a lifeboat will pass through your hands.',[['Begin the voyage',beginVoyage],['Revisit a chapter',chapterMenu],['Explore the ship exterior',()=>exterior(reset)]]);
  panel.classList.add('titleScreen');
 }
 let voyage=null;
 function beginVoyage(){
- voyage={inTime:false,survivors:[],budget:150};
- player={x:-.5,y:3.6,z:13.6,a:.14};pitch=.035;phase='play';keys.clear();drag=null;
+ voyage={inTime:false,survivors:[],budget:150,errand:0,shotTime:0};
+ questLog.clear();startBookend('arrival');
 }
+const watchErrands=[
+ {title:'Learn the lookout call from Ada',person:hallPeople[0],line:'“Three bells for something dead ahead. My sister Eleanor is on lookout by the rail. Listen, then give the call back to me.”'},
+ {title:'Clear the landing with Steward Foster',person:hallPeople[1],line:'“These cases must be clear of the stairs before the watch changes. Take a handle. We’ll need this passage if anyone has to come up.”'}
+];
+function watchObjective(){
+ return voyage&&voyage.errand<watchErrands.length?watchErrands[voyage.errand]:null;
+}
+function assignWatchErrand(){
+ const errand=watchObjective();
+ if(!errand){addVoyageTask(0);return}
+ questLog.addTask('watch-'+voyage.errand,errand.title,()=>pointOn('promenade',errand.person.x,errand.person.z));
+}
+function startBookend(name){
+ phase=name;voyage.shotTime=0;keys.clear();drag=null;bob=0;
+ document.body.classList.add('filming');$('hint').hidden=true;$('dispatch').hidden=true;
+ $('skipFilm').textContent=name==='arrival'?'Step aboard':'View outcome';
+}
+function finishBookend(){
+ document.body.classList.remove('filming');$('skipFilm').textContent='Skip ending';$('fade').style.opacity='0';
+ if(phase==='arrival'){
+  phase='play';player={x:-6.3,y:3.6,z:30,a:-Math.PI/2};pitch=.04;
+  for(const n of hallPeople){[n.x,n.z]=n.route[0];n.stop=1;n.d=1;n.reaction=-10}
+  assignWatchErrand();
+ }else{phase='outcome';concludeVoyage()}
+}
+function bookendFrame(dt){
+ voyage.shotTime+=dt;const a=voyage.shotTime,arrival=phase==='arrival',duration=arrival?7:10;
+ if(a>=duration){finishBookend();return}
+ if(arrival){
+  storyCamera([75-a*2,14+a*.38,99-a*2.4],[shipCenter,6,shipMid+21]);
+  $('subtitle').textContent=a<3.5?'North Atlantic · Sunday evening, 14 April 1912':'On A-Deck, Ada Bennett is waiting beneath the staircase clock.';
+ }else{
+  if(arriveAfloat())storyCamera([65+a*.8,-8+a*.18,85-a*.45],[shipCenter,4,shipMid+22]);
+  else storyCamera([49+a*.25,-12.6+a*.06,58+a*.18],[39,-14.12,46]);
+  $('subtitle').textContent=a<3.5?(arriveAfloat()?'At first light, the pumps are holding.':'At first light, only the boats remain.') : a<7?manifestText():(story.helped?'Ada keeps looking back for you and Foster.':'From the boat, you remember Ada beside Foster’s lantern.');
+ }
+ $('fade').style.opacity=String(Math.max(0,1-a*1.8,1-(duration-a)*1.8));
+}
+function arriveAfloat(){return voyage.inTime}
 function chapterMenu(){
  modal('Chapter selection','Revisit the voyage','Choose a scene to play on its own.',[
   ['Start at the Grand Staircase',()=>{player={x:-5.65,y:3.6,z:30,a:-Math.PI/2};pitch=.19;phase='play'}],
@@ -57,16 +96,16 @@ function reachCabins(){
 function musterBoat(){
  questLog.all().filter(t=>!t.done).forEach(t=>questLog.remove(t.id));
  cabinRun=null;$('aim').className='';phase='story';document.body.classList.add('storyMode');
- $('help').textContent='Leave chapter';storyBeat('climb');
+ $('help').textContent=voyage?'Pause voyage':'Leave chapter';storyBeat('climb');
 }
 function manifestText(){
  const names=voyage.survivors;
  return names.length?names.join(', ')+' reached the boat deck after your warning.':'None of the three cabin passengers reached the stairs before the passage closed.';
 }
 function concludeVoyage(){
- const ship=voyage.inTime?'Your bearing gave the bridge room to turn. By dawn the pumps have caught up with the flooding. Titanic is still afloat.':'The warning came too late to clear the ice. The boats pull away as Titanic settles by the bow.';
+ const ship=voyage.inTime?'Your bearing gave the bridge room to turn. By dawn the pumps have caught up with the flooding. Titanic is still afloat.':'The bridge had too little room to turn. As the bow settles, Foster gets the last people on deck into a collapsible. By first light the boats are together.';
  const seat=story.helped?'You helped Ada into the last place and stayed with Foster.':'You took the last place. Ada stayed on deck with Foster.';
- modal('Voyage outcome','Dawn on the Atlantic',ship+' '+manifestText()+' '+seat,[['Return to title',leaveStory]]);
+ modal('Voyage complete · '+voyage.survivors.length+' of 3 cabin passengers at muster','Dawn on the Atlantic',ship+' '+manifestText()+' '+seat,[['Sail again',()=>{leaveStory();panel.close();beginVoyage()}],['Return to title',leaveStory]]);
 }
 let story=null;
 function storyCamera(eye,target){
@@ -92,7 +131,7 @@ function startStory(){
  if(!voyage)questLog.clear();
  questLog.addTask('warning','Hear the bridge warning',chapterPoint('warning',.42,-.43));
  phase='story';story={pull:0,closed:0,unlock:0,key:false,holding:false};
- document.body.classList.add('storyMode');$('dispatch').hidden=true;$('help').textContent='Leave chapter';
+ document.body.classList.add('storyMode');$('dispatch').hidden=true;$('help').textContent=voyage?'Pause voyage':'Leave chapter';
  storyBeat('warning');
 }
 function leaveStory(){
@@ -166,7 +205,7 @@ function storyFrame(dt,ms){
   storyCamera([-.98+4.12*boarding,1.55+.50*boarding-Math.max(0,a-.77)*.62*boarding,-1.13],[1.62,1.31,.45]);
   $('journal').textContent=b==='boarding'?'The steward calls for one more passenger.':'The falls run out and the boat lowers.';
   if(b==='boarding')hint('Answer the steward · E');
-  if(b==='departure'&&a>2.5&&voyage){concludeVoyage();return}
+  if(b==='departure'&&a>2.5&&voyage){startBookend('dawn');return}
   if(b==='departure'&&a>2.5)modal('Boat deck',story.helped?'Ada is aboard':'In the lifeboat',story.helped?'You guide Ada over the gunwale. She looks back as the boat clears the rail. You stay with the steward.':'You take the steward’s hand and step into the boat. Ada stays beside him as the lantern slips from view.',[['Return to title',leaveStory]]);
  }
  render(ms);
@@ -203,7 +242,7 @@ function startFilm(win,preview=false){
 function endFilm(){
  document.body.classList.remove('filming');iceOffset=[0,0,0];if(voyage){afterImpact();return}if(filmPreview){filmPreview=false;reset()}else finish(rescued);
 }
-$('skipFilm').onclick=endFilm;
+$('skipFilm').onclick=()=>{if(phase==='arrival'||phase==='dawn')finishBookend();else if(phase==='film')endFilm()};
 function filmFrame(delta){
  filmTime+=Math.min(delta,.1);
  const shot=Math.floor(filmTime/sceneLength);
@@ -244,7 +283,7 @@ function completeStation(){
  $('dispatch').textContent=['Ice sighted. Take the bearing to Wallace.','Track confirmed. Find Bell on the promenade.','Wireless report decoded. Get it to the bridge.','The helm answers.'][completed];
  $('dispatch').hidden=false;
  dispatchUntil=time-6;
- if(stage===4)reachBridge(true);
+ if(stage===4)reachBridge(!voyage||time>0);
 }
 function openStation(i){
  const instructions=[
@@ -416,6 +455,12 @@ function hallChallenge(n){
  }
  function finishChallenge(){
   const first=!hallRewards.has(n.name);hallRewards.add(n.name);
+  const errand=watchObjective();
+  if(errand&&n===errand.person){
+   questLog.completeTask('watch-'+voyage.errand);voyage.errand++;assignWatchErrand();
+   const text=bells?'Ada nods. “You’ll know that call now. Foster could use another pair of hands by the stairs.”':'Foster secures the last strap. From the promenade comes the call Ada taught you. Eleanor has sighted ice. Get to the rail.';
+   modal(n.name,bells?'The lookout’s call':'Three bells ahead',text,[['Continue',()=>{}]]);return;
+  }
   if(first)time+=20;
   modal(n.name,bells?'Call received':'Racks balanced',(bells?'Ada answers with two clear strikes.':'Foster fastens the straps. Each rack carries eight kilos.')+(first?' You earned 20 extra seconds.':''),[['Back to the stairs',()=>{}],['Play again',()=>hallChallenge(n)]]);
  }
@@ -450,7 +495,12 @@ function hallChallenge(n){
 }
 
 function talk(){if(phase!=='play'||panel.open||near<0)return;
- const i=near,n=people[i];
+ const i=near,n=people[i],errand=watchObjective();
+ if(errand){
+  const isContact=n===errand.person;
+  const action=voyage.errand===0?'Answer the bell call':'Stow the cases';
+  modal(n.job,n.name,isContact?errand.line:'“'+errand.person.name+' is by the Grand Staircase.”',isContact?[[action,()=>hallChallenge(n)],['Back to the stairs',()=>{}]]:[['Continue',()=>{}]]);return;
+ }
  if(i>=crew.length){
   const options=[['Ask what to do next',()=>modal(n.job,n.name,tasks[stage],[['Thanks',()=>{}]])],['Keep moving',()=>{}]];
   if(hallPeople.includes(n))options.unshift([n===hallPeople[0]?'Practise the signal bells':'Help stow the baggage',()=>hallChallenge(n)]);
@@ -461,7 +511,7 @@ function talk(){if(phase!=='play'||panel.open||near<0)return;
  modal(n.job,n.name,lines[i],[[stations[i],()=>openStation(i)]]);}
 
  else{const after=['I’ll keep my eyes on the water. Please hurry.','Bell has what you need. He’s on the promenade.','Get that slip to the bridge.'];modal(n.job,n.name,i<stage?after[i]:'Still waiting for news. '+tasks[stage],[['Back to the deck',()=>{}]])}}
-$('hint').onclick=()=>phase==='cabins'?cabinAction():phase==='story'?storyAction():phase==='baggage'?handleBag():talk();$('help').onclick=()=>{if(phase==='cabins')cabinGuide();else if(phase==='story')leaveStory();else if(phase==='baggage')leaveBaggage(false);else if(phase==='play')guide()};function cancelPanel(e){if(phase!=='play')e.preventDefault();else {stationTick=null;$('fields').replaceChildren()}}panel.oncancel=cancelPanel;
+$('hint').onclick=()=>phase==='cabins'?cabinAction():phase==='story'?storyAction():phase==='baggage'?handleBag():talk();$('help').onclick=()=>{if(phase==='cabins')cabinGuide();else if(phase==='story'&&voyage)modal('Voyage paused','Pause the voyage','Resume where you left off or return to the title screen.',[['Resume voyage',()=>{}],['Return to title',leaveStory]]);else if(phase==='story')leaveStory();else if(phase==='baggage')leaveBaggage(false);else if(phase==='play')guide()};function cancelPanel(e){if(phase!=='play')e.preventDefault();else {stationTick=null;$('fields').replaceChildren()}}panel.oncancel=cancelPanel;
 window.onkeydown=e=>{if(mapKey(e))return;if(panel.open||(phase!=='play'&&phase!=='baggage'&&phase!=='story'&&phase!=='cabins'))return;const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','e','h','shift'].includes(k)){e.preventDefault();if(e.repeat&&!keys.has(k))return;keys.add(k);if(k==='e'&&!e.repeat)$('hint').onclick();if(k==='h'&&!e.repeat)$('help').onclick()}};
 $('hint').onpointerdown=e=>{if(phase==='story'&&story.beat==='lever'){e.currentTarget.setPointerCapture(e.pointerId);story.holding=true}};
 $('hint').onpointerup=$('hint').onpointercancel=$('hint').onlostpointercapture=()=>{if(story)story.holding=false};
@@ -517,11 +567,13 @@ function frame(rawTime){
  if(pausedAt!==null){requestAnimationFrame(frame);return}
  const ms=gameTime(rawTime);
  const delta=last?(ms-last)/1000:0,dt=Math.min(.06,delta);last=ms;
+ if(phase==='arrival'||phase==='dawn'){bookendFrame(document.hidden?0:dt);render(ms);requestAnimationFrame(frame);return}
+ if(phase==='outcome'){requestAnimationFrame(frame);return}
  if(phase==='cabins'){cabinFrame(document.hidden?0:dt,ms);requestAnimationFrame(frame);return}
  if(phase==='story'){storyFrame(document.hidden?0:dt,ms);requestAnimationFrame(frame);return}
  if(phase==='baggage'){baggageFrame(ms,document.hidden?0:dt);requestAnimationFrame(frame);return}
  if(panel.open&&stationTick&&!document.hidden)stationTick(dt);
- if(phase==='play'&&!panel.open&&!document.hidden){time-=Math.min(.25,delta);if(time<=0){reachBridge(false);requestAnimationFrame(frame);return}
+ if(phase==='play'&&!panel.open&&!document.hidden){if(!watchObjective())time=Math.max(0,time-Math.min(.25,delta));if(time<=0&&!voyage){reachBridge(false);requestAnimationFrame(frame);return}
  const f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown')),s=Number(keys.has('d'))-Number(keys.has('a'));
  player.a+=(Number(keys.has('arrowright'))-Number(keys.has('arrowleft')))*dt*2;
  if(f||s){bob+=dt*9;const speed=(keys.has('shift')?8.2:6.1)*dt/Math.max(1,Math.hypot(f,s));move((Math.sin(player.a)*f+Math.cos(player.a)*s)*speed,(Math.cos(player.a)*f-Math.sin(player.a)*s)*speed)}
@@ -544,12 +596,20 @@ function frame(rawTime){
  let nearest=3.8;
  for(const [i,n] of people.entries()){
   const distance=Math.hypot(player.x-n.x,player.z-n.z);
+  const contact=watchObjective()?.person;
+  if(contact&&contact!==n&&Math.hypot(player.x-contact.x,player.z-contact.z)<3.8&&Math.abs(player.y-contact.d*3.6)<.8)continue;
   if((n.x< -5.28)===(player.x< -5.28)&&Math.abs(n.d*3.6-player.y)<.8&&distance<nearest){near=i;nearest=distance}
  }
  $('hint').hidden=panel.open||near<0||phase!=='play';if(near>=0)$('hint').textContent='Talk to '+people[near].name+' · E';
  $('deckTitle').textContent=player.x< -5?'Grand Staircase':flight<0?decks[deck()]:'Companionway';
  const sec=Math.max(0,Math.ceil(time));$('clock').textContent='Time to ice  /  '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
- if(stage<4&&questLog.active()?.id==='voyage-'+stage){const n=crew[stage],d=deck();let tx=n.x,tz=n.z,label=n.name;
+ if(voyage&&time<=0)$('clock').textContent='Ice dead ahead · Hurry to the bridge';
+ const errand=watchObjective();
+ if(errand){
+  const n=errand.person;
+  $('clock').textContent='Evening watch · Grand Staircase';
+  $('journal').textContent=n.name+' · '+Math.round(Math.hypot(n.x-player.x,n.z-player.z))+' m '+direction(n.x,n.z)+'. Walk with WASD or the arrows. Drag to look. Press E or tap Talk.';
+ }else if(stage<4&&questLog.active()?.id==='voyage-'+stage){const n=crew[stage],d=deck();let tx=n.x,tz=n.z,label=n.name;
  if(flight>=0){label='Landing';tx=flight===0?-2.75:2.75;tz=(n.d>flight)===(flight===0)?14.6:4.4}
  else if(n.d!==d){const f=n.d>d?d:d-1;tx=f===0?-2.75:2.75;tz=(n.d>d)===(f===0)?4.65:14.35;label=n.d>d?'Stairs up':'Stairs down'}
  if(player.x< -5){label='Promenade doorway';tx=-4.4;tz=30;if(n.d===2){label='Boat deck doorway';tz=player.z>=30?34.15:25.85}}

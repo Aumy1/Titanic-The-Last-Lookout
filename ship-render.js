@@ -92,6 +92,10 @@ void main(){
  if(M>11.5&&M<12.5){
   vec3 ray=normalize(world-eye);
   vec3 sky=mix(vec3(.079,.122,.179),vec3(.016,.028,.063),smoothstep(-.015,.57,ray.y));
+  if(storyLight.x<-.5){
+   float horizon=exp(-5.*abs(ray.y)),sun=pow(max(0.,dot(ray,normalize(vec3(-.48,.10,-.87)))),28.);
+   gl_FragColor=vec4(mix(vec3(.24,.38,.57),vec3(.80,.63,.54),horizon)+vec3(.29,.20,.10)*sun,1.);return;
+  }
   float moon=max(0.,dot(ray,normalize(vec3(45.,24.,102.)-eye)));
   gl_FragColor=vec4(sky+vec3(.23,.28,.33)*pow(moon,240.),1.);return;
  }
@@ -170,6 +174,7 @@ if(M>3.5&&M<4.5){
  float nearHull=exp(-.29*abs(abs(p.x+9.4)-14.))*(1.-smoothstep(70.,112.,abs(p.y+19.)));
  float foam=weather.x*smoothstep(.65,1.53,crest+.35*sin(ripA)*sin(ripB)+nearHull*.75);
  water=mix(water,vec3(.54,.72,.74),foam*(.48+.28*cos(ripB)));
+ if(storyLight.x<-.5)water=mix(water,vec3(.25,.36,.42),.57)+vec3(.45,.26,.14)*pow(max(0.,dot(surface,normalize(viewDir+normalize(vec3(-.48,.10,-.87))))),86.);
  water+=beam*vec3(.52,.73,.88);
  float aft=-154.-p.y;
  float wakeWidth=1.8+max(aft,0.)*.145;
@@ -904,17 +909,42 @@ function drawStory(ms){
  gl.uniformMatrix4fv(U.model,false,identity);
 }
 
+const dawnOcean=baggageMesh(()=>{
+ for(let x=-420;x<420;x+=7)for(let z=-420;z<420;z+=7)quad([x,-15.19,z],[x+7,-15.19,z],[x+7,-15.19,z+7],[x,-15.19,z+7],'284956',4);
+ for(let i=0;i<48;i++){
+  const edge=(j,y)=>[780*Math.cos(j*Math.PI/24),y,780*Math.sin(j*Math.PI/24)];
+  quad(edge(i,-32),edge(i+1,-32),edge(i+1,500),edge(i,500),'151e34',12);
+  tri(edge(i,500),edge(i+1,500),[0,500,0],'151e34',12);
+ }
+});
+function drawDawn(ms){
+ storyProp(dawnOcean);
+ if(arriveAfloat())draw(liner.buffer,liner.count);
+ for(let i=0;i<5;i++){
+  const base=joint(identity,10+i*7,-15.37+.13*Math.sin(ms*.0013+i),15+i*9,0,.25*i,.025*Math.sin(ms*.001+i));
+  storyProp(suspendedBoat,base);
+  for(let seat=0;seat<3;seat++){
+   const model=seat===0&&story.helped?0:(i+seat)%4;
+   const passenger=joint(base,3.24,.28,seat-1,0,seat%2*Math.PI);
+   storyProp(cast[model].torso,passenger);
+   storyProp(cast[model].head,joint(passenger,0,1.44,0));
+  }
+ }
+ gl.uniformMatrix4fv(U.model,false,identity);
+}
 function render(ms){const scale=Math.min(1.6,window.devicePixelRatio||1),w=Math.max(1,Math.round(cv.clientWidth*scale)),h=Math.max(1,Math.round(cv.clientHeight*scale));if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}gl.viewport(0,0,w,h);gl.clearColor(.067,.106,.17,1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 const impact=phase==='film'&&!rescued;
  const storm=impact?Math.max(0,Math.min(1,(filmTime-7)/2)):0;
  const shot=Math.floor(filmTime/sceneLength);
  const boiler=impact&&shot===4,flood=impact&&shot===5;
  const progress=filmTime/sceneLength-shot;
- if(phase==='cabins')gl.uniform2f(U.storyLight,2,Math.max(0,(100-cabinRun.remaining)/100));
+ if(phase==='dawn')gl.uniform2f(U.storyLight,-1,0);else if(phase==='cabins')gl.uniform2f(U.storyLight,2,Math.max(0,(100-cabinRun.remaining)/100));
  else gl.uniform2f(U.storyLight,phase==='story'?1:0,phase==='story'&&['lever','warning'].includes(story.beat)?1:0);
  const inPassage=phase==='story'&&['gate','escape'].includes(story.beat);
  gl.uniform2f(U.weather,inPassage?-1:boiler?progress:storm,inPassage?.20+.38*(story.beat==='gate'?story.closed:1)+Math.min(.29,story.age*.012):boiler?-2:flood?.15+1.36*progress:-1);
- gl.uniform3fv(U.iceShift,iceOffset);gl.uniform3f(U.eye,player.x,player.y+1.58+Math.sin(bob)*.018,player.z);gl.uniform4f(U.rot,Math.sin(player.a),Math.cos(player.a),Math.sin(pitch),Math.cos(pitch));gl.uniform2f(U.proj,1.34*h/w,1.34);gl.uniform1f(U.t,ms/1000);gl.uniformMatrix4fv(U.model,false,identity);if(phase==="cabins"){drawCabinRescue(ms);return}if(phase==="story"){drawStory(ms);return}if(boiler){draw(machinery.buffer,machinery.count);return}if(flood){draw(lowerPassage.buffer,lowerPassage.count);return}if(phase==="baggage"){drawBaggage(ms);return}draw(liner.buffer,liner.count);draw(scenery,count);draw(iceberg.buffer,iceberg.count);draw(roomBuffer,roomMesh.length/10);drawCast(ms);if(storm>.01)draw(flyingSpray.buffer,flyingSpray.count);
+ gl.uniform3fv(U.iceShift,iceOffset);gl.uniform3f(U.eye,player.x,player.y+1.58+Math.sin(bob)*.018,player.z);gl.uniform4f(U.rot,Math.sin(player.a),Math.cos(player.a),Math.sin(pitch),Math.cos(pitch));gl.uniform2f(U.proj,1.34*h/w,1.34);gl.uniform1f(U.t,ms/1000);gl.uniformMatrix4fv(U.model,false,identity);if(phase==='dawn'){
+  drawDawn(ms);return;
+ }if(phase==="cabins"){drawCabinRescue(ms);return}if(phase==="story"){drawStory(ms);return}if(boiler){draw(machinery.buffer,machinery.count);return}if(flood){draw(lowerPassage.buffer,lowerPassage.count);return}if(phase==="baggage"){drawBaggage(ms);return}draw(liner.buffer,liner.count);draw(scenery,count);draw(iceberg.buffer,iceberg.count);draw(roomBuffer,roomMesh.length/10);drawCast(ms);if(storm>.01)draw(flyingSpray.buffer,flyingSpray.count);
  if(impact&&(shot===2||shot===3)){
   draw(impactDeck.buffer,impactDeck.count);drawIcefall();draw(bowSpray.buffer,bowSpray.count);
  }
