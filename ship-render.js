@@ -404,43 +404,68 @@ function drawCast(ms){
  }
  drawActors(ms,people);
 }
+// Local +Z is forward. Drive the planted ankle backwards at the same
+// speed as the moving root, then recover the foot with a smooth swing.
+function walkHipHeight(walk,amount,shortStep){
+ const dip=shortStep?.020:.044;
+ return .785-dip*Math.cos(walk)**2*amount;
+}
+function walkingLeg(walk,side,amount,shortStep,height){
+ const phase=((walk/(2*Math.PI)+(side>0?.5:0))%1+1)%1;
+ const u=Math.max(0,2*phase-1);
+ const reach=Math.PI/(2*(shortStep?7.55:5.3));
+ const travel=phase<.5?1-4*phase:-1-2*u+4*u*u*(3-2*u);
+ const forward=reach*travel*amount;
+ const clearance=(shortStep?.044:.082)*Math.sin(Math.PI*u)**2*amount;
+ const down=height-.057-clearance,upper=.38,lower=.358;
+ const length=Math.min(upper+lower,Math.hypot(down,forward));
+ const knee=Math.acos(Math.max(-1,Math.min(1,(length*length-upper*upper-lower*lower)/(2*upper*lower))));
+ const hip=-Math.atan2(forward,down)-Math.atan2(lower*Math.sin(knee),upper+lower*Math.cos(knee));
+ return {hip,knee,ankle:-hip-knee+.18*Math.sin(2*Math.PI*u)*amount};
+}
+function walkingArm(walk,side,amount){
+ // The hand passes the hip as the opposite foot passes the stance foot.
+ const beat=side*Math.cos(walk)*amount;
+ return {shoulder:-.055-.27*beat,elbow:-.17-.12*beat};
+}
 function drawActors(ms,actors,parent=identity){
  const t=ms/1000;
  for(const [i,n] of actors.entries()){
  if(Math.abs(player.y-n.d*3.6)>4.6)continue;
  const p=cast[n.model??i],stride=Math.sin(n.walk)*(n.stride||0),breath=Math.sin(t*2+i);
  const root=joint(parent,n.x,n.d*3.6,n.z,0,n.angle);
- const chest=joint(root,.012*stride,-.048+.004*breath+.014*Math.cos(n.walk*2)*(n.stride||0),0,(n.brace?.23:.035)*(n.stride||0),.065*stride);
+ const amount=n.stride||0,height=walkHipHeight(n.walk,amount,!!p.skirt);
+ const pelvis=joint(root,.011*stride,height,0);
+ const spine=joint(pelvis,0,0,0,(n.brace?.20:.026)*amount,.043*Math.cos(n.walk)*amount);
+ const chest=joint(spine,0,-.773+.002*breath,0);
  const head=joint(chest,0,1.443,0,.034*Math.sin(t*1.4+i),.095*Math.sin(t*.85+i));
  function part(key,pose){gl.uniformMatrix4fv(U.model,false,pose);draw(p[key].buffer,p[key].count)}
  part('shadow',root);
- if(p.skirt)part('skirt',joint(root,0,-.038,0,.025*stride,0,.014*stride));
+ if(p.skirt)part('skirt',joint(joint(pelvis,0,0,0,.017*stride,0,.010*stride),0,-.773,0));
  part('torso',chest);if(p.watch)part('watch',chest);part('head',head);
  if((t+i*.72)%3.9>.12)part('eyes',joint(head,0,.128,0));
  const talking=t-n.reaction>=0&&t-n.reaction<2.4;
  part('jaw',joint(head,0,talking?-.009*Math.abs(Math.sin(t*13)):0,0));
  const elapsed=t-n.reaction,gesture=elapsed>=0&&elapsed<2.7?Math.min(1,elapsed*5,(2.7-elapsed)*3):0;
  for(const side of [-1,1]){
- const shoulder=n.brace&&side===1?joint(chest,.213,1.318,0,-.82,0,.30):joint(chest,side*.213,1.318,0,-.10+-side*.39*Math.cos(n.walk)*(n.stride||0)-(side===1?gesture*.92:0),0,side*(.115+.024*breath));
- const elbow=joint(shoulder,0,-.253,0,(n.brace&&side===1?-.79:-.18)-(side===1?gesture*.47:0));
+ const arm=walkingArm(n.walk,side,amount);
+ const holdingLamp=n.lamp&&side===-1,bracing=n.brace&&side===1;
+ const point=side===1?gesture*(1-amount):0;
+ const shoulder=joint(chest,side*.221,1.318,.013,
+  bracing?-.82:holdingLamp?-.13:arm.shoulder-.92*point,0,
+  side*(bracing?.30:p.skirt?.21:.12));
+ const elbow=joint(shoulder,0,-.253,0,bracing?-.79:holdingLamp?-.53:arm.elbow-.47*point);
+ if(holdingLamp){
+  const grip=joint(elbow,0,-.29,.018);
+  storyProp(handLamp,joint(identity,grip[12],grip[13]-.32,grip[14],0,n.angle));
+ }
  part('upper',shoulder);part('lower',elbow);
- if(side===1&&((i===2&&stage<=2)||(i===3&&stage===4)))part('report',elbow);
- // A foot remains planted for half a stride. During swing it clears the
- // floor and catches up. Solve hip and knee from that ankle target.
- const phase=((n.walk/(2*Math.PI)+(side>0?.5:0))%1+1)%1;
- const swing=Math.max(0,(phase-.5)*2),reach=Math.PI/(2*5.3);
- const travel=phase<.5?reach*(1-4*phase):reach*(-1+2*swing-Math.sin(2*Math.PI*swing)/Math.PI);
- const amplitude=n.stride||0;
- const forward=travel*amplitude*(p.skirt?.70:1),lift=(p.skirt?.045:.105)*Math.sin(Math.PI*swing)**2*amplitude;
- const hipHeight=.731+.013*Math.cos(n.walk*2)*amplitude;
- const down=hipHeight-.057-lift,upper=.38,lower=.358;
- const length=Math.min(upper+lower-.0001,Math.hypot(down,forward));
- const bend=Math.acos((length*length-upper*upper-lower*lower)/(2*upper*lower));
- const hipPitch=-Math.atan2(forward,down)-Math.atan2(lower*Math.sin(bend),upper+lower*Math.cos(bend));
- const hip=joint(root,side*.09,hipHeight,0,hipPitch);
- const knee=joint(hip,0,-upper,0,bend);
+ if(side===1&&((n===crew[2]&&stage<=2)||(n===crew[3]&&stage===4)))part('report',elbow);
+ const leg=walkingLeg(n.walk,side,amount,!!p.skirt,height);
+ const hip=joint(root,side*.09,height,0,leg.hip);
+ const knee=joint(hip,0,-.38,0,leg.knee);
  if(!p.skirt){part('thigh',hip);part('shin',knee)}
- part('shoe',joint(knee,0,-lower,0,-hipPitch-bend+.16*Math.sin(2*Math.PI*swing)*amplitude));
+ part('shoe',joint(knee,0,-.358,0,leg.ankle));
  }
  }
  gl.uniformMatrix4fv(U.model,false,identity);
@@ -898,7 +923,7 @@ function drawStory(ms){
   storyProp(boatSea);storyProp(rescueDeck,deckPose);
   const descent=beat==='departure'?Math.min(1,Math.max(0,(age-.75)/1.7)):0;
   storyProp(suspendedBoat,joint(deckPose,0,-1.25*descent,0));
-  const peopleHere=beat==='climb'?[{model:2,x:1.70,z:-1.25+age*.48,angle:0,stride:1,walk:age*4.3,brace:true}]:
+  const peopleHere=beat==='climb'?[{model:2,x:1.70,z:-1.25+age*.48,angle:0,stride:1,walk:age*.48*5.3,brace:true}]:
    [{model:0,x:1.26,z:.26,angle:-1.58},{model:1,x:.72,z:-.81,angle:.55},{model:3,x:1.60,z:1.05,angle:-1.65},{model:2,x:.87,z:1.9,angle:2.75}];
   if(beat==='departure'&&story.helped){
    const board=Math.min(1,age/.75);peopleHere[0].x+=1.85*board;

@@ -262,9 +262,10 @@ function drawCabinPassenger(r,ms){
  if(r.state==='safe')return;
  const walking=r.state==='walking',standing=r.state==='standing'?Math.min(1,r.age/1.1):walking?1:0;
  const awake=r.state==='asleep'?0:r.state==='waking'?Math.min(1,r.age/1.05):1;
- const hipHeight=.93-.19*standing+(walking?Math.max(0,Math.min(1,(r.zPos-18)/2))*.87:0);
+ const legHeight=walkHipHeight(r.walk,walking?1:0,false);
+ const hipHeight=.93+(legHeight-.93)*standing+(walking?Math.max(0,Math.min(1,(r.zPos-18)/2))*.87:0);
  const x=walking?r.x:5.55-1.11*standing,z=walking?r.zPos:r.z+.28*(1-standing);
- const hip=joint(identity,x,hipHeight+(walking?.017*Math.sin(2*r.walk):0),z,0,walking?r.angle:-1.57*standing);
+ const hip=joint(identity,x,hipHeight,z,0,walking?r.angle:-1.57*standing);
  const bend=-Math.PI*.50*(1-awake)-.19*awake*(1-standing);
  const torso=joint(joint(hip,0,0,0,bend),0,-.74,0);
  const parts=cast[r.model];
@@ -273,15 +274,16 @@ function drawCabinPassenger(r,ms){
  const head=joint(torso,0,1.445,0,.025*Math.sin(ms*.002),0);
  storyProp(parts.head,head);if(awake>.35)storyProp(parts.eyes,joint(head,0,.128,0));
  for(const side of [-1,1]){
-  const swing=walking?Math.sin(r.walk)*side:0;
-  const arm=joint(torso,side*.20,1.30,0,-.04-.19*awake+.43*swing,0,.11*side);
+  const gait=walkingArm(r.walk,side,walking?1:0);
+  const arm=joint(torso,side*.20,1.30,0,walking?gait.shoulder:-.04-.19*awake,0,.11*side);
   storyProp(nightSleeve,arm);
-  const elbow=joint(arm,0,-.23,0,-.05-.4*awake);storyProp(nightSleeve,elbow);
+  const elbow=joint(arm,0,-.23,0,walking?gait.elbow:-.05-.4*awake);storyProp(nightSleeve,elbow);
   storyProp(parts.lower,joint(elbow,0,.022,0));
-  const thigh=joint(hip,side*.092,0,0,-Math.PI/2*(1-standing)-swing*.48);
-  const knee=joint(thigh,0,-.35,0,.72*awake*(1-standing)+.47*Math.max(0,swing));
+  const leg=walkingLeg(r.walk,side,walking?1:0,false,legHeight);
+  const thigh=joint(hip,side*.092,0,0,-Math.PI/2*(1-standing)+standing*leg.hip);
+  const knee=joint(thigh,0,-.38,0,.72*awake*(1-standing)+standing*leg.knee);
   storyProp(nightLeg,thigh);storyProp(nightLeg,knee);
-  storyProp(parts.shoe,joint(knee,0,-.34,0));
+  storyProp(parts.shoe,joint(knee,0,-.358,0,standing*leg.ankle));
  }
 }
 const rescueSleeve=baggageMesh(()=>{
@@ -301,9 +303,7 @@ function drawCabinRescue(ms){
   drawCabinPassenger(r,ms);
  }
  const z=run.stewardZ,onRoute=run.key&&z<17.15,heading=onRoute?0:Math.PI-.29;
- drawActors(ms,[{model:1,x:-.88,z,d:0,angle:heading,stride:onRoute?1:0,walk:z*5.3,reaction:run.key?ms/1000-1:-10}]);
- const carried=joint(identity,-.88,0,z,0,heading);
- storyProp(handLamp,joint(carried,-.27,.66,.06+(onRoute?.12*Math.sin(z*5.3):0)));
+ drawActors(ms,[{model:1,x:-.88,z,d:0,angle:heading,stride:onRoute?1:0,walk:z*5.3,reaction:-10,lamp:true}]);
  if(run.gesture){
   const tap=run.gesture.kind==='knock'?Math.abs(Math.sin(run.gesture.age*13)):Math.sin(Math.PI*run.gesture.age/.75);
   const camera=joint(identity,player.x,player.y+1.58,player.z,-pitch,player.a);
